@@ -19,8 +19,15 @@ const uploadImage = async (image, folder = 'misc') => {
 
   if (!image.startsWith('data:image')) return '';
 
-  const result = await cloudinary.uploader.upload(image, { folder });
-  return result.secure_url;
+  try {
+    const result = await cloudinary.uploader.upload(image, { folder });
+    return result.secure_url;
+  } catch (e) {
+    // Cloudinary rejects with { message, http_code }; surface it to the admin.
+    const err = new Error(`Image upload failed: ${e.message || e.error?.message || 'unknown Cloudinary error'}`);
+    err.expose = true;
+    throw err;
+  }
 };
 
 /** Same, for an array of images. Skips anything that can't be resolved. */

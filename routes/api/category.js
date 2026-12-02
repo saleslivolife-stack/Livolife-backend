@@ -47,7 +47,7 @@ router.post('/add', auth, role.check(ROLES.Admin), async (req, res) => {
 // fetch store categories api
 router.get('/list', async (req, res) => {
   try {
-    const categories = await Category.find({ isActive: true });
+    const categories = await Category.find({ isActive: true }).select('-products').lean();
     res.status(200).json({
       categories
     });
@@ -61,7 +61,8 @@ router.get('/list', async (req, res) => {
 // fetch categories api
 router.get('/', async (req, res) => {
   try {
-    const categories = await Category.find({});
+    // Skip the ever-growing products id array — no list consumer reads it.
+    const categories = await Category.find({}).select('-products').lean();
     res.status(200).json({
       categories
     });

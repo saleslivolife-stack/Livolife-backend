@@ -35,4 +35,7 @@ const ProductSchema = new Schema({
   created: { type: Date, default: Date.now }
 });
 
+// Backs the newest-first admin/storefront listing.
+ProductSchema.index({ created: -1, _id: -1 });
+
 module.exports = Mongoose.model('Product', ProductSchema);

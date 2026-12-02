@@ -7,6 +7,7 @@ const auth = require('../../middleware/auth');
 const role = require('../../middleware/role');
 const { ROLES } = require('../../constants');
 const { uploadImages } = require('../../utils/uploadImage');
+const revalidateStorefront = require('../../utils/revalidate');
 
 /**
  * Normalises a submitted GST percentage.
@@ -42,24 +43,26 @@ const validateOfferPrices = variants => {
   return null;
 };
 
-// GET all products (admin)
-// router.get('/', async (req, res) => {
-//   try {
-//     const products = await Product.find({}).populate('category', 'name');
-//     res.status(200).json({ products });
-//   } catch (error) {
-//     res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
-//   }
-// });
+// GET products (admin + storefront)
 router.get('/', async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    // No limit param -> 10 (storefront default). limit=0 -> everything (admin).
+    const limit = req.query.limit === undefined ? 10 : Math.max(parseInt(req.query.limit) || 0, 0);
 
-    const products = await Product.find({})
-      .populate('category', 'name')
+    const filter = {};
+    if (req.query.search) {
+      const escaped = String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.name = { $regex: escaped, $options: 'i' };
+    }
+
+    // Newest first, so a just-added product is never pushed off the first page.
+    const products = await Product.find(filter)
+      .sort({ created: -1, _id: -1 })
+      .skip((page - 1) * limit)
       .limit(limit)
-      .skip((page - 1) * limit);
+      .populate('category', 'name')
+      .lean();
 
     res.status(200).json({ products });
   } catch (error) {
@@ -146,13 +149,9 @@ router.post('/add', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Member),
     }
 
     // Base64 from the admin becomes Cloudinary URLs; existing URLs pass through.
-    const updatedVariants = [];
-    for (const v of variants) {
-      updatedVariants.push({
-        ...v,
-        images: await uploadImages(v.images, 'products')
-      });
-    }
+    const updatedVariants = await Promise.all(
+      variants.map(async v => ({ ...v, images: await uploadImages(v.images, 'products') }))
+    );
 
     const product = new Product({
       name,
@@ -165,8 +164,10 @@ router.post('/add', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Member),
     const saved = await product.save();
 
     if (category) {
-      await Category.findByIdAndUpdate(category, { $push: { products: saved._id } });
+      await Category.updateOne({ _id: category }, { $push: { products: saved._id } });
     }
+    await saved.populate('category', 'name');
+    revalidateStorefront();
 
     res.status(200).json({
       success: true,
@@ -176,7 +177,7 @@ router.post('/add', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Member),
 
   } catch (error) {
     console.error(error);
-    res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
+    res.status(400).json({ error: error.expose ? error.message : 'Your request could not be processed. Please try again.' });
   }
 });
 // PUT update product
@@ -216,27 +217,22 @@ router.put('/update/:id', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Me
     if (category !== undefined) product.category = category || null;
     if (isActive !== undefined) product.isActive = isActive;
     if (tax.value !== undefined) product.taxRate = tax.value;
-    // if (variants !== undefined) product.variants = variants;
     if (variants !== undefined) {
-  // Base64 from the admin becomes Cloudinary URLs; existing URLs pass through.
-  const updatedVariants = [];
-  for (const v of variants) {
-    updatedVariants.push({
-      ...v,
-      images: await uploadImages(v.images, 'products')
-    });
-  }
-
-  product.variants = updatedVariants;
-}
+      // Base64 from the admin becomes Cloudinary URLs; existing URLs pass through.
+      product.variants = await Promise.all(
+        variants.map(async v => ({ ...v, images: await uploadImages(v.images, 'products') }))
+      );
+    }
     product.updated = new Date();
 
     const updated = await product.save();
+    await updated.populate('category', 'name');
+    revalidateStorefront();
 
     res.status(200).json({ success: true, message: 'Product updated successfully!', product: updated });
   } catch (error) {
     console.error(error);
-    res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
+    res.status(400).json({ error: error.expose ? error.message : 'Your request could not be processed. Please try again.' });
   }
 });
 
@@ -244,6 +240,7 @@ router.put('/update/:id', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Me
 router.delete('/delete/:id', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Member), async (req, res) => {
   try {
     await Product.deleteOne({ _id: req.params.id });
+    revalidateStorefront();
     res.status(200).json({ success: true, message: 'Product deleted successfully!' });
   } catch (error) {
     res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
