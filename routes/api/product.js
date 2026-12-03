@@ -43,6 +43,20 @@ const validateOfferPrices = variants => {
   return null;
 };
 
+/**
+ * Cleans a submitted variant's stock: a non-negative whole number (bad input
+ * counts as 0), and size rows without a name are dropped so a variant can be
+ * sold by its own stock with no sizes at all.
+ */
+const toStock = n => Math.max(0, Math.floor(Number(n)) || 0);
+const cleanStock = v => ({
+  ...v,
+  stock: toStock(v.stock),
+  sizes: (Array.isArray(v.sizes) ? v.sizes : [])
+    .filter(s => s && String(s.size ?? '').trim())
+    .map(s => ({ ...s, size: String(s.size).trim(), stock: toStock(s.stock) }))
+});
+
 // GET products (admin + storefront)
 router.get('/', async (req, res) => {
   try {
@@ -154,7 +168,7 @@ router.post('/add', auth, role.check(ROLES.Admin), async (req, res) => {
 
     // Base64 from the admin becomes Cloudinary URLs; existing URLs pass through.
     const updatedVariants = await Promise.all(
-      variants.map(async v => ({ ...v, images: await uploadImages(v.images, 'products') }))
+      variants.map(async v => ({ ...cleanStock(v), images: await uploadImages(v.images, 'products') }))
     );
 
     const product = new Product({
@@ -230,7 +244,7 @@ router.put('/update/:id', auth, role.check(ROLES.Admin), async (req, res) => {
     if (variants !== undefined) {
       // Base64 from the admin becomes Cloudinary URLs; existing URLs pass through.
       product.variants = await Promise.all(
-        variants.map(async v => ({ ...v, images: await uploadImages(v.images, 'products') }))
+        variants.map(async v => ({ ...cleanStock(v), images: await uploadImages(v.images, 'products') }))
       );
     }
     product.updated = new Date();
