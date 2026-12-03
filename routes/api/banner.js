@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const revalidateStorefront = require('../../utils/revalidateStorefront');
 const Banner = require('../../models/banner');
 const auth = require('../../middleware/auth');
 const role = require('../../middleware/role');
@@ -40,6 +41,7 @@ router.post('/add', auth,  async (req, res) => {
       mobileImage: mobileUpload.secure_url
     });
     const savedBanner = await banner.save();
+    await revalidateStorefront('banner added');
 
     res.status(200).json({
       success: true,
@@ -55,6 +57,7 @@ router.post('/add', auth,  async (req, res) => {
 router.delete('/delete/:id', auth,  async (req, res) => {
   try {
     const banner = await Banner.deleteOne({ _id: req.params.id });
+    await revalidateStorefront('banner deleted');
 
     res.status(200).json({
       success: true,
@@ -73,6 +76,7 @@ router.put('/:id', auth,async (req, res) => {
     const update = req.body.banner;
 
     await Banner.findOneAndUpdate({ _id: bannerId }, update, { new: true });
+    await revalidateStorefront('banner updated');
 
     res.status(200).json({
       success: true,
