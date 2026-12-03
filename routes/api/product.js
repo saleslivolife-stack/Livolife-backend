@@ -127,7 +127,7 @@ router.get('/item/:slug', async (req, res) => {
 
 router.post('/add', auth, role.check(ROLES.Admin), async (req, res) => {
   try {
-    const { name, description, category, taxRate, variants } = req.body;
+    const { name, description, category, taxRate, variants, forceSoldOut } = req.body;
 
     if (!name || !description) {
       return res.status(400).json({ error: 'Name and description are required.' });
@@ -141,6 +141,10 @@ router.post('/add', auth, role.check(ROLES.Admin), async (req, res) => {
 
     if (tax.error) {
       return res.status(400).json({ error: tax.error });
+    }
+
+    if (forceSoldOut !== undefined && typeof forceSoldOut !== 'boolean') {
+      return res.status(400).json({ error: 'forceSoldOut must be true or false.' });
     }
 
     const offerError = validateOfferPrices(variants);
@@ -158,6 +162,7 @@ router.post('/add', auth, role.check(ROLES.Admin), async (req, res) => {
       description,
       category: category || null,
       taxRate: tax.value ?? 0,
+      forceSoldOut: forceSoldOut === true,
       variants: updatedVariants
     });
 
@@ -183,12 +188,16 @@ router.post('/add', auth, role.check(ROLES.Admin), async (req, res) => {
 // PUT update product
 router.put('/update/:id', auth, role.check(ROLES.Admin), async (req, res) => {
   try {
-    const { name, description, category, taxRate, variants, isActive } = req.body;
+    const { name, description, category, taxRate, variants, isActive, forceSoldOut } = req.body;
 
     const tax = parseTaxRate(taxRate);
 
     if (tax.error) {
       return res.status(400).json({ error: tax.error });
+    }
+
+    if (forceSoldOut !== undefined && typeof forceSoldOut !== 'boolean') {
+      return res.status(400).json({ error: 'forceSoldOut must be true or false.' });
     }
 
     if (variants) {
@@ -216,6 +225,7 @@ router.put('/update/:id', auth, role.check(ROLES.Admin), async (req, res) => {
     if (description !== undefined) product.description = description;
     if (category !== undefined) product.category = category || null;
     if (isActive !== undefined) product.isActive = isActive;
+    if (forceSoldOut !== undefined) product.forceSoldOut = forceSoldOut;
     if (tax.value !== undefined) product.taxRate = tax.value;
     if (variants !== undefined) {
       // Base64 from the admin becomes Cloudinary URLs; existing URLs pass through.

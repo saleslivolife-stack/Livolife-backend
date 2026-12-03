@@ -31,6 +31,9 @@ const ProductSchema = new Schema({
   taxRate: { type: Number, default: 0, min: 0, max: 100 },
   variants: [VariantSchema],
   isActive: { type: Boolean, default: true },
+  // Admin's manual "Sold Out" switch. Independent of stock, so turning it off
+  // restores availability without re-entering quantities.
+  forceSoldOut: { type: Boolean, default: false },
   updated: Date,
   created: { type: Date, default: Date.now }
 });
