@@ -7,7 +7,7 @@ const auth = require('../../middleware/auth');
 const role = require('../../middleware/role');
 const { ROLES } = require('../../constants');
 const { uploadImages } = require('../../utils/uploadImage');
-const revalidateStorefront = require('../../utils/revalidate');
+const revalidateStorefront = require('../../utils/revalidateStorefront');
 
 /**
  * Normalises a submitted GST percentage.
@@ -81,7 +81,7 @@ router.get('/item/:slug', async (req, res) => {
 });
 
 // POST add product with variants
-// router.post('/add', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Member), async (req, res) => {
+// router.post('/add', auth, role.check(ROLES.Admin), async (req, res) => {
 //   try {
 //     const { name, description, category, variants } = req.body;
 
@@ -125,7 +125,7 @@ router.get('/item/:slug', async (req, res) => {
 //   }
 // });
 
-router.post('/add', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Member), async (req, res) => {
+router.post('/add', auth, role.check(ROLES.Admin), async (req, res) => {
   try {
     const { name, description, category, taxRate, variants } = req.body;
 
@@ -167,7 +167,7 @@ router.post('/add', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Member),
       await Category.updateOne({ _id: category }, { $push: { products: saved._id } });
     }
     await saved.populate('category', 'name');
-    revalidateStorefront();
+    await revalidateStorefront('product added');
 
     res.status(200).json({
       success: true,
@@ -181,7 +181,7 @@ router.post('/add', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Member),
   }
 });
 // PUT update product
-router.put('/update/:id', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Member), async (req, res) => {
+router.put('/update/:id', auth, role.check(ROLES.Admin), async (req, res) => {
   try {
     const { name, description, category, taxRate, variants, isActive } = req.body;
 
@@ -227,7 +227,7 @@ router.put('/update/:id', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Me
 
     const updated = await product.save();
     await updated.populate('category', 'name');
-    revalidateStorefront();
+    await revalidateStorefront('product updated');
 
     res.status(200).json({ success: true, message: 'Product updated successfully!', product: updated });
   } catch (error) {
@@ -237,10 +237,10 @@ router.put('/update/:id', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Me
 });
 
 // DELETE product
-router.delete('/delete/:id', auth, role.check(ROLES.Admin, ROLES.Merchant, ROLES.Member), async (req, res) => {
+router.delete('/delete/:id', auth, role.check(ROLES.Admin), async (req, res) => {
   try {
     await Product.deleteOne({ _id: req.params.id });
-    revalidateStorefront();
+    await revalidateStorefront('product deleted');
     res.status(200).json({ success: true, message: 'Product deleted successfully!' });
   } catch (error) {
     res.status(400).json({ error: 'Your request could not be processed. Please try again.' });

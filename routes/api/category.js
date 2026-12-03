@@ -10,6 +10,7 @@ const role = require('../../middleware/role');
 const store = require('../../utils/store');
 const { ROLES } = require('../../constants');
 const { uploadImage } = require('../../utils/uploadImage');
+const revalidateStorefront = require('../../utils/revalidateStorefront');
 
 router.post('/add', auth, role.check(ROLES.Admin), async (req, res) => {
   try {
@@ -31,6 +32,7 @@ router.post('/add', auth, role.check(ROLES.Admin), async (req, res) => {
     });
 
     const data = await category.save();
+    await revalidateStorefront('category added');
 
     res.status(200).json({
       success: true,
@@ -123,6 +125,7 @@ router.put('/:id', auth, role.check(ROLES.Admin), async (req, res) => {
     const updated = await Category.findOneAndUpdate(query, update, {
       new: true
     });
+    await revalidateStorefront('category updated');
 
     res.status(200).json({
       success: true,
@@ -149,12 +152,13 @@ router.put('/:id/active', auth, role.check(ROLES.Admin), async (req, res) => {
         'products -_id'
       ).populate('products');
 
-      store.disableProducts(categoryDoc.products);
+      await store.disableProducts(categoryDoc?.products);
     }
 
     await Category.findOneAndUpdate(query, update, {
       new: true
     });
+    await revalidateStorefront('category active status changed');
 
     res.status(200).json({
       success: true,
@@ -174,6 +178,7 @@ router.delete(
   async (req, res) => {
     try {
       const product = await Category.deleteOne({ _id: req.params.id });
+      await revalidateStorefront('category deleted');
 
       res.status(200).json({
         success: true,

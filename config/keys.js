@@ -8,6 +8,10 @@ module.exports = {
   database: {
     url: process.env.MONGO_URI
   },
+  storefront: {
+    url: process.env.STOREFRONT_URL,
+    revalidateSecret: process.env.REVALIDATE_SECRET
+  },
   jwt: {
     secret: process.env.JWT_SECRET,
     tokenLife: '7d'

@@ -2,6 +2,9 @@ const Product = require('../models/product');
 const taxConfig = require('../config/tax');
 
 exports.disableProducts = products => {
+  // bulkWrite rejects an empty batch.
+  if (!products || products.length === 0) return Promise.resolve();
+
   let bulkOptions = products.map(item => {
     return {
       updateOne: {
@@ -11,7 +14,7 @@ exports.disableProducts = products => {
     };
   });
 
-  Product.bulkWrite(bulkOptions);
+  return Product.bulkWrite(bulkOptions);
 };
 
 // calculate order tax amount
