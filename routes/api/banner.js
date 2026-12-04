@@ -1,4 +1,5 @@
 const express = require('express');
+const Mongoose = require('mongoose');
 const router = express.Router();
 const revalidateStorefront = require('../../utils/revalidateStorefront');
 const Banner = require('../../models/banner');
@@ -10,7 +11,7 @@ const cloudinary = require('../../config/cloudinary');
 // GET all banners (public or admin)
 router.get('/', async (req, res) => {
   try {
-    const banners = await Banner.find({}).sort({ order: 1, created: 1 });
+    const banners = await Banner.find({}).sort({ order: 1, created: 1, _id: 1 });
     res.status(200).json({ banners });
   } catch (error) {
     res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
@@ -77,19 +78,33 @@ router.delete('/delete/:id', auth,  async (req, res) => {
 router.put('/reorder', auth, async (req, res) => {
   try {
     const { ids } = req.body;
-    if (!Array.isArray(ids) || ids.length === 0) {
-      return res.status(400).json({ error: 'You must provide the banner ids in order.' });
+    if (
+      !Array.isArray(ids) ||
+      ids.length === 0 ||
+      new Set(ids).size !== ids.length ||
+      !ids.every(id => Mongoose.Types.ObjectId.isValid(id))
+    ) {
+      return res.status(400).json({ error: 'You must provide every banner id once, in display order.' });
     }
+    // The list must be the full set, otherwise two banners could end up sharing a number.
+    const total = await Banner.countDocuments({ _id: { $in: ids } });
+    if (total !== ids.length || total !== (await Banner.estimatedDocumentCount())) {
+      return res.status(409).json({ error: 'The banner list changed. Reload the page and try again.' });
+    }
+
     await Banner.bulkWrite(
       ids.map((id, i) => ({
         updateOne: { filter: { _id: id }, update: { $set: { order: i + 1 } } }
       }))
     );
-    await revalidateStorefront('banners reordered');
+    const revalidated = await revalidateStorefront('banners reordered');
+    const banners = await Banner.find({}).sort({ order: 1, created: 1, _id: 1 });
 
-    res.status(200).json({ success: true, message: 'Banner order has been updated!' });
+    // revalidated=false means the order is saved but the homepage will only
+    // pick it up on its 10-minute ISR refresh (check STOREFRONT_URL / REVALIDATE_SECRET).
+    res.status(200).json({ success: true, message: 'Banner order has been updated!', revalidated, banners });
   } catch (error) {
-    res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
+    res.status(500).json({ error: 'Could not save the banner order. Please try again.' });
   }
 });
 
