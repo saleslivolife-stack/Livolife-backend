@@ -10,7 +10,7 @@ const cloudinary = require('../../config/cloudinary');
 // GET all banners (public or admin)
 router.get('/', async (req, res) => {
   try {
-    const banners = await Banner.find({});
+    const banners = await Banner.find({}).sort({ order: 1, created: 1 });
     res.status(200).json({ banners });
   } catch (error) {
     res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
@@ -36,9 +36,12 @@ router.post('/add', auth,  async (req, res) => {
 
 
     // const banner = new Banner({ desktopImage, mobileImage });
-     const banner = new Banner({
+    // New banners go to the end of the list.
+    const last = await Banner.findOne({}).sort({ order: -1 });
+    const banner = new Banner({
       desktopImage: desktopUpload.secure_url,
-      mobileImage: mobileUpload.secure_url
+      mobileImage: mobileUpload.secure_url,
+      order: (last?.order || 0) + 1
     });
     const savedBanner = await banner.save();
     await revalidateStorefront('banner added');
@@ -64,6 +67,27 @@ router.delete('/delete/:id', auth,  async (req, res) => {
       message: 'Banner has been deleted successfully!',
       banner
     });
+  } catch (error) {
+    res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
+  }
+});
+
+// PUT reorder banners: body { ids: [...] } in display order -> order 1, 2, 3...
+// Declared before '/:id' so 'reorder' is not taken as an id.
+router.put('/reorder', auth, async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'You must provide the banner ids in order.' });
+    }
+    await Banner.bulkWrite(
+      ids.map((id, i) => ({
+        updateOne: { filter: { _id: id }, update: { $set: { order: i + 1 } } }
+      }))
+    );
+    await revalidateStorefront('banners reordered');
+
+    res.status(200).json({ success: true, message: 'Banner order has been updated!' });
   } catch (error) {
     res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
   }

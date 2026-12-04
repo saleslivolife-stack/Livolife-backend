@@ -10,6 +10,11 @@ const BannerSchema = new Schema({
     type: String,
     required: true,
   },
+  // Display position on the storefront: 1 shows first, then 2, 3...
+  order: {
+    type: Number,
+    default: 0,
+  },
   isActive: {
     type: Boolean,
     default: true,
