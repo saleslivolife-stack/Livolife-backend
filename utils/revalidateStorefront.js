@@ -6,30 +6,36 @@ const { storefront } = require('../config/keys');
  * request may never be sent. Never throws; resolves true on success.
  */
 module.exports = async function revalidateStorefront(reason) {
-  const { revalidateSecret } = storefront;
-  if (!revalidateSecret) {
-    console.warn(`Storefront revalidate skipped (${reason}): REVALIDATE_SECRET not set.`);
+  const secret = (storefront.revalidateSecret || '').trim();
+  // Tolerate a bare host ("www.livo.life") or a trailing slash in STOREFRONT_URL.
+  const rawUrl = (storefront.url || 'http://127.0.0.1:3000').trim();
+  const base = (/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`).replace(/\/+$/, '');
+  const target = `${base}/api/revalidate`;
+
+  console.log(`[revalidate] (${reason}) POST ${target} | STOREFRONT_URL ${storefront.url ? 'set' : 'NOT set, using default'} | secret ${secret ? `set (${secret.length} chars)` : 'NOT set'}`);
+  if (!secret) {
+    console.warn(`[revalidate] (${reason}) skipped: REVALIDATE_SECRET is not set on this backend.`);
     return false;
   }
-  // Tolerate a bare host ("www.livo.life") or a trailing slash in STOREFRONT_URL.
-  const trimmed = (storefront.url || 'http://127.0.0.1:3000').trim();
-  const base = (/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`).replace(/\/+$/, '');
   try {
-    const res = await fetch(`${base}/api/revalidate`, {
+    const res = await fetch(target, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-revalidate-secret': revalidateSecret },
-      body: JSON.stringify({ secret: revalidateSecret }),
-      signal: AbortSignal.timeout(4000)
+      headers: { 'Content-Type': 'application/json', 'x-revalidate-secret': secret },
+      body: JSON.stringify({ secret }),
+      signal: AbortSignal.timeout(8000)
     });
+    const body = (await res.text().catch(() => '')).slice(0, 300);
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      console.warn(`Storefront revalidate failed (${reason}): POST ${base}/api/revalidate -> HTTP ${res.status} ${text.slice(0, 300)}`);
+      const hint = res.status === 401 ? ' (secret does not match the storefront REVALIDATE_SECRET)' : '';
+      console.warn(`[revalidate] (${reason}) FAILED: HTTP ${res.status}${hint} | ${target} | body: ${body}`);
       return false;
     }
-    console.log(`Storefront revalidated (${reason}): HTTP ${res.status}`);
+    console.log(`[revalidate] (${reason}) OK: HTTP ${res.status} | body: ${body}`);
     return true;
   } catch (err) {
-    console.warn(`Storefront revalidate failed (${reason}): POST ${base}/api/revalidate ->`, err.message);
+    // undici puts the real reason (ECONNREFUSED, ENOTFOUND, timeout...) in err.cause.
+    const cause = err.cause ? ` | cause: ${err.cause.code || ''} ${err.cause.message || ''}` : '';
+    console.warn(`[revalidate] (${reason}) FAILED: ${err.name}: ${err.message}${cause} | ${target}`);
     return false;
   }
 };

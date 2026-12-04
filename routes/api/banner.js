@@ -8,10 +8,23 @@ const role = require('../../middleware/role');
 const { ROLES } = require('../../constants');
 const cloudinary = require('../../config/cloudinary');
 
+// Display order: 1, 2, 3... with _id as a stable tie-breaker.
+const SORT = { order: 1, _id: 1 };
+
+// Rewrites every banner's order to 1..n following the current sort, so gaps
+// (after a delete) or legacy banners without an order never skew the sequence.
+async function renumberBanners() {
+  const banners = await Banner.find({}, { _id: 1 }).sort(SORT);
+  if (banners.length === 0) return;
+  await Banner.bulkWrite(
+    banners.map((b, i) => ({ updateOne: { filter: { _id: b._id }, update: { $set: { order: i + 1 } } } }))
+  );
+}
+
 // GET all banners (public or admin)
 router.get('/', async (req, res) => {
   try {
-    const banners = await Banner.find({}).sort({ order: 1, created: 1, _id: 1 });
+    const banners = await Banner.find({}).sort(SORT);
     res.status(200).json({ banners });
   } catch (error) {
     res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
@@ -45,6 +58,7 @@ router.post('/add', auth,  async (req, res) => {
       order: (last?.order || 0) + 1
     });
     const savedBanner = await banner.save();
+    await renumberBanners();
     await revalidateStorefront('banner added');
 
     res.status(200).json({
@@ -61,6 +75,7 @@ router.post('/add', auth,  async (req, res) => {
 router.delete('/delete/:id', auth,  async (req, res) => {
   try {
     const banner = await Banner.deleteOne({ _id: req.params.id });
+    await renumberBanners();
     await revalidateStorefront('banner deleted');
 
     res.status(200).json({
@@ -98,7 +113,7 @@ router.put('/reorder', auth, async (req, res) => {
       }))
     );
     const revalidated = await revalidateStorefront('banners reordered');
-    const banners = await Banner.find({}).sort({ order: 1, created: 1, _id: 1 });
+    const banners = await Banner.find({}).sort(SORT);
 
     // revalidated=false means the order is saved but the homepage will only
     // pick it up on its 10-minute ISR refresh (check STOREFRONT_URL / REVALIDATE_SECRET).
