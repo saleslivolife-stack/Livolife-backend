@@ -6,28 +6,30 @@ const { storefront } = require('../config/keys');
  * request may never be sent. Never throws; resolves true on success.
  */
 module.exports = async function revalidateStorefront(reason) {
-  const { url, revalidateSecret } = storefront;
-  if (!url || !revalidateSecret) {
-    console.warn(`Storefront revalidate skipped (${reason}): STOREFRONT_URL or REVALIDATE_SECRET not set.`);
+  const { revalidateSecret } = storefront;
+  if (!revalidateSecret) {
+    console.warn(`Storefront revalidate skipped (${reason}): REVALIDATE_SECRET not set.`);
     return false;
   }
   // Tolerate a bare host ("www.livo.life") or a trailing slash in STOREFRONT_URL.
-  const trimmed = url.trim();
+  const trimmed = (storefront.url || 'http://127.0.0.1:3000').trim();
   const base = (/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`).replace(/\/+$/, '');
   try {
     const res = await fetch(`${base}/api/revalidate`, {
       method: 'POST',
-      headers: { 'x-revalidate-secret': revalidateSecret },
+      headers: { 'Content-Type': 'application/json', 'x-revalidate-secret': revalidateSecret },
+      body: JSON.stringify({ secret: revalidateSecret }),
       signal: AbortSignal.timeout(4000)
     });
     if (!res.ok) {
-      console.warn(`Storefront revalidate failed (${reason}): HTTP ${res.status}`);
+      const text = await res.text().catch(() => '');
+      console.warn(`Storefront revalidate failed (${reason}): POST ${base}/api/revalidate -> HTTP ${res.status} ${text.slice(0, 300)}`);
       return false;
     }
-    console.log(`Storefront revalidated (${reason}).`);
+    console.log(`Storefront revalidated (${reason}): HTTP ${res.status}`);
     return true;
   } catch (err) {
-    console.warn(`Storefront revalidate failed (${reason}):`, err.message);
+    console.warn(`Storefront revalidate failed (${reason}): POST ${base}/api/revalidate ->`, err.message);
     return false;
   }
 };
