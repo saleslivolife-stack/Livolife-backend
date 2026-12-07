@@ -63,6 +63,11 @@ const cleanStock = (v, prev) => ({
     })
 });
 
+// Fields a storefront product card needs. ?view=card returns only these, so
+// the shop/home/search payloads skip descriptions, sizes and stock counts.
+const CARD_FIELDS =
+  'name slug category taxRate forceSoldOut variants.images variants.price variants.offerPrice variants.isDefault';
+
 // GET products (admin + storefront)
 router.get('/', async (req, res) => {
   try {
@@ -77,7 +82,9 @@ router.get('/', async (req, res) => {
     }
 
     // Newest first, so a just-added product is never pushed off the first page.
-    const products = await Product.find(filter)
+    const query = Product.find(filter);
+    if (req.query.view === 'card') query.select(CARD_FIELDS);
+    const products = await query
       .sort({ created: -1, _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -92,7 +99,7 @@ router.get('/', async (req, res) => {
 // GET product by slug (public storefront) - MUST come before /:id
 router.get('/item/:slug', async (req, res) => {
   try {
-    const product = await Product.findOne({ slug: req.params.slug, isActive: true }).populate('category', 'name');
+    const product = await Product.findOne({ slug: req.params.slug, isActive: true }).populate('category', 'name').lean();
     if (!product) return res.status(404).json({ message: 'No product found.' });
     res.status(200).json({ product });
   } catch (error) {
@@ -192,7 +199,8 @@ router.post('/add', auth, role.check(ROLES.Admin), async (req, res) => {
       await Category.updateOne({ _id: category }, { $push: { products: saved._id } });
     }
     await saved.populate('category', 'name');
-    await revalidateStorefront('product added');
+    // Not awaited: storefront pages read live data; this only clears caches.
+    revalidateStorefront('product added');
 
     res.status(200).json({
       success: true,
@@ -260,7 +268,8 @@ router.put('/update/:id', auth, role.check(ROLES.Admin), async (req, res) => {
 
     const updated = await product.save();
     await updated.populate('category', 'name');
-    await revalidateStorefront('product updated');
+    // Not awaited: storefront pages read live data; this only clears caches.
+    revalidateStorefront('product updated');
 
     res.status(200).json({ success: true, message: 'Product updated successfully!', product: updated });
   } catch (error) {
@@ -273,7 +282,8 @@ router.put('/update/:id', auth, role.check(ROLES.Admin), async (req, res) => {
 router.delete('/delete/:id', auth, role.check(ROLES.Admin), async (req, res) => {
   try {
     await Product.deleteOne({ _id: req.params.id });
-    await revalidateStorefront('product deleted');
+    // Not awaited: storefront pages read live data; this only clears caches.
+    revalidateStorefront('product deleted');
     res.status(200).json({ success: true, message: 'Product deleted successfully!' });
   } catch (error) {
     res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
@@ -283,7 +293,7 @@ router.delete('/delete/:id', auth, role.check(ROLES.Admin), async (req, res) => 
 // GET single product by id (admin) - MUST be last to avoid shadowing other /:id routes
 router.get('/:id',async (req, res) => {
   try {
-    const product = await Product.findById(req.params.id).populate('category', 'name');
+    const product = await Product.findById(req.params.id).populate('category', 'name').lean();
     if (!product) return res.status(404).json({ message: 'No product found.' });
     res.status(200).json({ product });
   } catch (error) {

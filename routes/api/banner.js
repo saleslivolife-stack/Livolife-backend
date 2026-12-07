@@ -24,7 +24,7 @@ async function renumberBanners() {
 // GET all banners (public or admin)
 router.get('/', async (req, res) => {
   try {
-    const banners = await Banner.find({}).sort(SORT);
+    const banners = await Banner.find({}).sort(SORT).lean();
     res.status(200).json({ banners });
   } catch (error) {
     res.status(400).json({ error: 'Your request could not be processed. Please try again.' });
